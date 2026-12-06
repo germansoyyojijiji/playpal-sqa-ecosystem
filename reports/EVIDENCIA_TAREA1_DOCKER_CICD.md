@@ -1,25 +1,25 @@
 # Evidencia Técnica — Tarea 1: Entorno Docker Escalable y Pipeline CI/CD (PlayPal)
 
-- **Fecha de ejecución:** 2026-12-06T03:41:18.031Z
+- **Fecha de ejecución:** 2026-12-06T18:30:45.820Z
 - **Punto de entrada balanceado:** `http://localhost:8080` (`playpal-nginx-lb`)
 
 ## 1. Escalabilidad Horizontal (Docker Compose + Nginx Dynamic DNS)
 
 | Escenario | Peticiones | Réplicas distintas | Disponibilidad | Latencia prom. (ms) | P95 (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Clúster base (3 réplicas) | 30 | 3 | 100% | 4.22 | 5.7 |
-| Escalado en caliente (5 réplicas) | 50 | 5 | 100% | 3.38 | 4.08 |
-| Failover (caída de `bcc6d0e383e7`) | 20 | 4 | 100% | 3.62 | 5.36 |
-| Restauración (3 réplicas) | 15 | 3 | 100% | 3.68 | 5.51 |
+| Clúster base (3 réplicas) | 30 | 3 | 100% | 0.9 | 1.8 |
+| Escalado en caliente (5 réplicas) | 50 | 5 | 100% | 2.19 | 4.74 |
+| Failover (caída de `090d373731a1`) | 20 | 4 | 100% | 3.17 | 5.28 |
+| Restauración (3 réplicas) | 15 | 3 | 100% | 3.21 | 7.88 |
 
 ### Distribución de carga verificada (5 réplicas)
 ```json
 {
-  "23fb8abb8265": 10,
-  "bcc6d0e383e7": 10,
-  "05aa0ff2ce70": 10,
-  "074dc81a1680": 10,
-  "260054ce8b7f": 10
+  "090d373731a1": 10,
+  "ad1cea2e30f3": 10,
+  "b281df0cd689": 10,
+  "acda2d2cc94e": 10,
+  "0c3fd1880684": 10
 }
 ```
 
@@ -32,4 +32,7 @@
   - `src/screens/Login.jsx`: 1 errores, 0 warnings (no-unused-vars)
 
 ## 3. Pruebas Unitarias (Vitest + React Testing Library)
-- **Total:** 5 | **Pasaron:** 5 | **Fallaron:** 0
+- **Total:** 17 | **Pasaron:** 17 | **Fallaron:** 0
+
+## 4. Pruebas E2E contra el Balanceador (Playwright)
+- **Pasaron:** 6 | **Fallaron:** 0 | **Omitidas:** 0
