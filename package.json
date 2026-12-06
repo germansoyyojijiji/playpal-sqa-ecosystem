@@ -8,6 +8,8 @@
     "install:all": "npm install && npm --prefix apps/playpal-webapp install",
     "audit:eslint": "node scripts/run-eslint-audit.mjs",
     "test:unit": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.js",
+    "test:scalability": "node scripts/run-scalability-suite.mjs",
     "test:e2e": "playwright test",
     "verify:scaling": "node scripts/verify-scaling.mjs",
     "clickup:sync": "node scripts/clickup-ci-sync.mjs",
@@ -19,7 +21,8 @@
     "mcp:flow": "node scripts/run-mcp-agentic-flow.mjs",
     "arch:render": "node scripts/render-architecture-diagrams.mjs",
     "eval:collect": "node scripts/collect-ecosystem-metrics.mjs",
-    "qa:full": "node scripts/run-eslint-audit.mjs && npm run test:unit && node scripts/verify-scaling.mjs && npm run test:e2e"
+    "qa:full": "node scripts/run-eslint-audit.mjs && npm run test:unit && node scripts/verify-scaling.mjs && npm run test:e2e",
+    "qa:blackbox": "npm run audit:eslint && npm run test:unit && npm run test:scalability && npm run test:e2e"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1"

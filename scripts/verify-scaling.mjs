@@ -12,6 +12,10 @@ fs.mkdirSync(REPORTS_DIR, { recursive: true });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Ejecuta comandos de Docker Compose desde el directorio raíz del proyecto.
+ * Permite escalar dinámicamente las réplicas de playpal-webapp durante la prueba caja gris.
+ */
 function runCompose(args) {
   return execSync(`docker compose ${args}`, {
     cwd: ROOT_DIR,
@@ -42,6 +46,10 @@ async function waitForHealthyReplicas(expectedCount, timeoutMs = 45_000) {
   throw new Error(`Timeout esperando ${expectedCount} réplicas saludables de playpal-webapp (actual: ${getHealthyWebappCount()})`);
 }
 
+/**
+ * Sondea el clúster pasando por el balanceador Nginx para medir disponibilidad,
+ * latencia P95 y distribución de tráfico entre réplicas mediante X-PlayPal-Replica.
+ */
 async function probeCluster(totalRequests, endpoint = '/healthz') {
   const replicaCounts = {};
   const latencies = [];
