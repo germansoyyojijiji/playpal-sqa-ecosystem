@@ -61,6 +61,31 @@ function renderDashboard(data) {
   document.getElementById('kpi-ia-pill').textContent = `${k.rechazos_ia ?? 0} rechazos`;
   document.getElementById('kpi-ia-sub').textContent = `${k.total_propuestas_ia ?? 0} propuestas auditadas (HITL)`;
 
+  // MET-PRD-04: Edad promedio defectos abiertos
+  const edadH = Number(k.edad_promedio_defectos_abiertos_h ?? 0);
+  const edadD = Number(k.edad_promedio_defectos_abiertos_dias ?? 0);
+  document.getElementById('kpi-aging-val').textContent = `${edadH} h`;
+  const agingPill = document.getElementById('kpi-aging-pill');
+  agingPill.textContent = edadH > 72 ? 'Alerta > 72h' : 'MET-PRD-04';
+  agingPill.className = `pill ${edadH > 72 ? 'danger' : edadH > 24 ? 'warn' : 'ok'}`;
+  document.getElementById('kpi-aging-sub').textContent = `${edadD} días promedio · ${k.defectos_abiertos ?? 0} abiertos`;
+
+  // MET-PRC-04: Cobertura de trazabilidad defecto-línea base
+  const traza = Number(k.cobertura_trazabilidad_pct ?? 0);
+  document.getElementById('kpi-traza-val').textContent = `${traza}%`;
+  const trazaPill = document.getElementById('kpi-traza-pill');
+  trazaPill.textContent = traza === 100 ? '100% trazado' : 'MET-PRC-04';
+  trazaPill.className = `pill ${traza === 100 ? 'ok' : traza >= 80 ? 'warn' : 'danger'}`;
+  document.getElementById('kpi-traza-sub').textContent = `${k.defectos_con_trazabilidad ?? 0} / ${k.total_defectos ?? 0} defectos con traza (Lista B ↔ A)`;
+
+  // MET-PRY-05: Tasa tareas vencidas Iteración 2
+  const vencPct = Number(k.tasa_vencidas_iter2_pct ?? 0);
+  document.getElementById('kpi-vencidas-val').textContent = `${vencPct}%`;
+  const vencPill = document.getElementById('kpi-vencidas-pill');
+  vencPill.textContent = vencPct === 0 ? 'Al día' : 'MET-PRY-05';
+  vencPill.className = `pill ${vencPct === 0 ? 'ok' : vencPct > 20 ? 'danger' : 'warn'}`;
+  document.getElementById('kpi-vencidas-sub').textContent = `${k.tareas_vencidas_iter2 ?? 0} vencidas / ${k.tareas_pendientes_iter2 ?? 0} pendientes Iter. 2`;
+
   // 6 Procesos SQA
   const procEl = document.getElementById('procesosGrid');
   procEl.innerHTML = (data.procesosSqa || [])

@@ -102,7 +102,9 @@ WITH t_stats AS (
         COUNT(*) FILTER (WHERE iteration = 2) AS total_tareas_iter2,
         COUNT(*) FILTER (WHERE iteration = 2 AND is_completed) AS tareas_completadas_iter2,
         COUNT(*) AS total_tareas_global,
-        COUNT(*) FILTER (WHERE is_completed) AS tareas_completadas_global
+        COUNT(*) FILTER (WHERE is_completed) AS tareas_completadas_global,
+        COUNT(*) FILTER (WHERE iteration = 2 AND NOT is_completed AND due_date IS NOT NULL AND due_date < NOW()) AS tareas_vencidas_iter2,
+        COUNT(*) FILTER (WHERE iteration = 2 AND NOT is_completed) AS tareas_pendientes_iter2
     FROM clickup_tasks
 ),
 d_stats AS (
@@ -118,7 +120,23 @@ d_stats AS (
                 2
             ),
             0.00
-        ) AS dre_pct
+        ) AS dre_pct,
+        COALESCE(
+            ROUND(
+                AVG(EXTRACT(EPOCH FROM (NOW() - date_created)) / 3600.0) FILTER (WHERE NOT is_closed),
+                2
+            ),
+            0.00
+        ) AS edad_promedio_defectos_abiertos_h,
+        COUNT(*) FILTER (WHERE linked_baseline_code IS NOT NULL AND BTRIM(linked_baseline_code) <> '') AS defectos_con_trazabilidad,
+        COALESCE(
+            ROUND(
+                (COUNT(*) FILTER (WHERE linked_baseline_code IS NOT NULL AND BTRIM(linked_baseline_code) <> '') * 100.0)
+                / NULLIF(COUNT(*), 0),
+                2
+            ),
+            0.00
+        ) AS cobertura_trazabilidad_pct
     FROM sqa_defects
 ),
 ci_latest AS (
@@ -157,12 +175,18 @@ SELECT
     COALESCE(c.p95_latency_ms, 0.00) AS latencia_p95_ms,
     a.total_propuestas_ia,
     a.rechazos_ia,
-    COALESCE(ROUND((a.rechazos_ia * 100.0) / NULLIF(a.total_propuestas_ia, 0), 2), 0.00) AS tasa_rechazo_ia_pct
+    COALESCE(ROUND((a.rechazos_ia * 100.0) / NULLIF(a.total_propuestas_ia, 0), 2), 0.00) AS tasa_rechazo_ia_pct,
+    d.edad_promedio_defectos_abiertos_h,
+    COALESCE(ROUND((d.edad_promedio_defectos_abiertos_h / 24.0), 2), 0.00) AS edad_promedio_defectos_abiertos_dias,
+    d.defectos_con_trazabilidad,
+    d.cobertura_trazabilidad_pct,
+    t.tareas_vencidas_iter2,
+    t.tareas_pendientes_iter2,
+    COALESCE(ROUND((t.tareas_vencidas_iter2 * 100.0) / NULLIF(t.total_tareas_iter2, 0), 2), 0.00) AS tasa_vencidas_iter2_pct
 FROM t_stats t
 CROSS JOIN d_stats d
 CROSS JOIN ai_stats a
 LEFT JOIN ci_latest c ON TRUE;
-
 -- Vista 2: Avance vs. Plan por Rol y Responsable
 CREATE OR REPLACE VIEW v_avance_por_rol AS
 SELECT

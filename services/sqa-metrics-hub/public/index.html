@@ -26,7 +26,7 @@
   </header>
 
   <main class="container">
-    <!-- 6 KPI Cards -->
+    <!-- KPI Cards -->
     <section class="kpi-grid" aria-label="Indicadores Clave SQA">
       <article class="kpi-card" id="kpi-avance">
         <div class="kpi-head">
@@ -80,6 +80,33 @@
         </div>
         <div class="kpi-value" id="kpi-ia-val">--%</div>
         <div class="kpi-foot" id="kpi-ia-sub">-- propuestas auditadas (HITL)</div>
+      </article>
+
+      <article class="kpi-card" id="kpi-aging">
+        <div class="kpi-head">
+          <span>Edad Prom. Defectos Abiertos</span>
+          <span class="pill warn" id="kpi-aging-pill">MET-PRD-04</span>
+        </div>
+        <div class="kpi-value" id="kpi-aging-val">-- h</div>
+        <div class="kpi-foot" id="kpi-aging-sub">-- días promedio · backlog abierto</div>
+      </article>
+
+      <article class="kpi-card" id="kpi-traza">
+        <div class="kpi-head">
+          <span>Trazabilidad Defecto-Línea Base</span>
+          <span class="pill info" id="kpi-traza-pill">MET-PRC-04</span>
+        </div>
+        <div class="kpi-value" id="kpi-traza-val">--%</div>
+        <div class="kpi-foot" id="kpi-traza-sub">-- / -- defectos con traza (Lista B ↔ A)</div>
+      </article>
+
+      <article class="kpi-card" id="kpi-vencidas">
+        <div class="kpi-head">
+          <span>Tareas Vencidas (Iter. 2)</span>
+          <span class="pill danger" id="kpi-vencidas-pill">MET-PRY-05</span>
+        </div>
+        <div class="kpi-value" id="kpi-vencidas-val">--%</div>
+        <div class="kpi-foot" id="kpi-vencidas-sub">-- vencidas / -- pendientes Iter. 2</div>
       </article>
     </section>
 
