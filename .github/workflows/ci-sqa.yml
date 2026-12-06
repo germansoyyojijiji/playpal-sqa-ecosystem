@@ -56,6 +56,9 @@ jobs:
     name: Despliegue Docker Escalable y Pruebas E2E
     needs: static-and-unit-qa
     runs-on: ubuntu-latest
+    # Mantiene METRICS_DB_PORT consistente en todos los comandos docker compose del job
+    env:
+      METRICS_DB_PORT: '5433'
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
@@ -80,20 +83,26 @@ jobs:
 
       - name: Construir y levantar clúster Docker (3 réplicas + Nginx + PostgreSQL + Monitor)
         env:
-          METRICS_DB_PORT: '5433'
           CLICKUP_API_TOKEN: ${{ secrets.CLICKUP_API_TOKEN }}
           CLICKUP_PROJECT_LIST_ID: ${{ vars.CLICKUP_PROJECT_LIST_ID }}
           CLICKUP_LIST_A_ID: ${{ vars.CLICKUP_LIST_A_ID }}
           CLICKUP_LIST_B_ID: ${{ vars.CLICKUP_LIST_B_ID }}
         run: |
           docker compose up -d --build --scale playpal-webapp=3
+          READY=false
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:8080/lb-health >/dev/null && curl -fsS http://localhost:3001/healthz >/dev/null; then
               echo "Balanceador Nginx y Monitor SQA saludables."
+              READY=true
               break
             fi
             sleep 2
           done
+          if [ "$READY" != "true" ]; then
+            echo "Error: timeout esperando /lb-health y /healthz tras 60s."
+            docker compose logs --tail=50 || true
+            exit 1
+          fi
           docker compose ps
 
       - name: Verificar escalabilidad horizontal (3 -> 5 réplicas) y failover
@@ -271,14 +280,17 @@ jobs:
             ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p ${DEPLOY_PATH}"
             scp -i ~/.ssh/deploy_key -P "$DEPLOY_PORT" -r docker-compose.prod.yml infra "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
 
-            ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" "
-              set -e
-              cd ${DEPLOY_PATH}
-              echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${GHCR_USER}' --password-stdin
-              WEBAPP_IMAGE='${WEBAPP_IMAGE}' METRICS_HUB_IMAGE='${METRICS_HUB_IMAGE}' docker compose -f docker-compose.prod.yml pull
-              WEBAPP_IMAGE='${WEBAPP_IMAGE}' METRICS_HUB_IMAGE='${METRICS_HUB_IMAGE}' docker compose -f docker-compose.prod.yml up -d --scale playpal-webapp=3 --remove-orphans
-              curl -fsS http://127.0.0.1:8080/lb-health
-            "
+            {
+              printf 'export DEPLOY_PATH=%q WEBAPP_IMAGE=%q METRICS_HUB_IMAGE=%q GHCR_USER=%q GHCR_TOKEN=%q\n' \
+                "$DEPLOY_PATH" "$WEBAPP_IMAGE" "$METRICS_HUB_IMAGE" "$GHCR_USER" "$GHCR_TOKEN"
+              printf '%s\n' \
+                'set -e' \
+                'cd "$DEPLOY_PATH"' \
+                'printf "%s\n" "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin' \
+                'docker compose -f docker-compose.prod.yml pull' \
+                'docker compose -f docker-compose.prod.yml up -d --scale playpal-webapp=3 --remove-orphans' \
+                'curl -fsS http://127.0.0.1:8080/lb-health'
+            } | ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" 'bash -s'
             echo "Despliegue SSH completado con imágenes ${WEBAPP_IMAGE} y ${METRICS_HUB_IMAGE}." >> "$GITHUB_STEP_SUMMARY"
           elif [ -n "$DEPLOY_WEBHOOK_URL" ]; then
             echo "Disparando webhook de despliegue continuo..."
