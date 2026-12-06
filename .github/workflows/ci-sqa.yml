@@ -1,5 +1,14 @@
 name: PlayPal SQA CI/CD Pipeline
 
+# Permisos de mínimo privilegio para el token automático de GitHub Actions
+permissions:
+  contents: read
+
+# Cancela ejecuciones anteriores en curso de la misma rama o PR al recibir nuevos commits
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main, develop]
@@ -73,6 +82,8 @@ jobs:
         env:
           METRICS_DB_PORT: '5433'
           CLICKUP_API_TOKEN: ${{ secrets.CLICKUP_API_TOKEN }}
+          CLICKUP_PROJECT_LIST_ID: ${{ vars.CLICKUP_PROJECT_LIST_ID }}
+          CLICKUP_LIST_A_ID: ${{ vars.CLICKUP_LIST_A_ID }}
           CLICKUP_LIST_B_ID: ${{ vars.CLICKUP_LIST_B_ID }}
         run: |
           docker compose up -d --build --scale playpal-webapp=3
@@ -91,6 +102,9 @@ jobs:
       - name: Ejecutar pruebas E2E contra el balanceador y el monitor (Playwright)
         run: npm run test:e2e
 
+      - name: Ejecutar suite caja negra de escalabilidad (ISO/IEC 25010 Flexibilidad)
+        run: npm run test:scalability
+
       - name: Validar servidor MCP y compuertas anti-alucinaciones (6 procesos SQA)
         run: node scripts/run-mcp-agentic-flow.mjs --ci-smoke
 
@@ -102,6 +116,9 @@ jobs:
         run: |
           if [ -f reports/EVIDENCIA_TAREA1_DOCKER_CICD.md ]; then
             cat reports/EVIDENCIA_TAREA1_DOCKER_CICD.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f reports/EVIDENCIA_ESCALABILIDAD_CAJA_NEGRA.md ]; then
+            cat reports/EVIDENCIA_ESCALABILIDAD_CAJA_NEGRA.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Subir evidencias completas SQA
@@ -120,7 +137,8 @@ jobs:
   clickup-integration:
     name: Sincronización de Evidencias con ClickUp
     needs: docker-scaling-and-e2e
-    if: always()
+    # Solo se ejecuta si el job de Docker/E2E corrió (evita fallar descargando artefactos si el job 1 falló)
+    if: ${{ !cancelled() && needs.docker-scaling-and-e2e.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repositorio
