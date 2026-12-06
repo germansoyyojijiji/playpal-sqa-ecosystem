@@ -169,3 +169,132 @@ jobs:
         with:
           name: clickup-sync-evidence
           path: reports/clickup-sync-evidence.json
+
+  continuous-delivery:
+    name: Entrega Continua — Publicar Imágenes Docker en GHCR
+    needs: [static-and-unit-qa, docker-scaling-and-e2e]
+    # Solo publica imágenes cuando la rama main aprueba todas las compuertas de CI
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      webapp_image: ${{ steps.meta.outputs.webapp_image }}
+      metrics_hub_image: ${{ steps.meta.outputs.metrics_hub_image }}
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Iniciar sesión en GitHub Container Registry (ghcr.io)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Calcular nombres en minúsculas y etiquetas de versión
+        id: meta
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          echo "owner_lower=${OWNER_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "webapp_image=ghcr.io/${OWNER_LOWER}/playpal-webapp:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "metrics_hub_image=ghcr.io/${OWNER_LOWER}/playpal-sqa-metrics-hub:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Construir y publicar playpal-webapp en GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/playpal-webapp:latest
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/playpal-webapp:sha-${{ steps.meta.outputs.short_sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Construir y publicar sqa-metrics-hub en GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/sqa-metrics-hub
+          file: ./services/sqa-metrics-hub/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/playpal-sqa-metrics-hub:latest
+            ghcr.io/${{ steps.meta.outputs.owner_lower }}/playpal-sqa-metrics-hub:sha-${{ steps.meta.outputs.short_sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Publicar bundle de despliegue CD (docker-compose.prod.yml + infra)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cd-deployment-bundle
+          path: |
+            docker-compose.prod.yml
+            infra/
+
+  continuous-deployment:
+    name: Despliegue Continuo (Producción / Staging)
+    needs: continuous-delivery
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Desplegar por SSH o Webhook (si los secrets están configurados)
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/playpal-sqa' }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+          WEBAPP_IMAGE: ${{ needs.continuous-delivery.outputs.webapp_image }}
+          METRICS_HUB_IMAGE: ${{ needs.continuous-delivery.outputs.metrics_hub_image }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_SSH_KEY" ]; then
+            echo "Iniciando despliegue continuo vía SSH en ${DEPLOY_HOST}..."
+            mkdir -p ~/.ssh
+            printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            ssh-keyscan -p "$DEPLOY_PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+            ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p ${DEPLOY_PATH}"
+            scp -i ~/.ssh/deploy_key -P "$DEPLOY_PORT" -r docker-compose.prod.yml infra "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+
+            ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" "
+              set -e
+              cd ${DEPLOY_PATH}
+              echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${GHCR_USER}' --password-stdin
+              WEBAPP_IMAGE='${WEBAPP_IMAGE}' METRICS_HUB_IMAGE='${METRICS_HUB_IMAGE}' docker compose -f docker-compose.prod.yml pull
+              WEBAPP_IMAGE='${WEBAPP_IMAGE}' METRICS_HUB_IMAGE='${METRICS_HUB_IMAGE}' docker compose -f docker-compose.prod.yml up -d --scale playpal-webapp=3 --remove-orphans
+              curl -fsS http://127.0.0.1:8080/lb-health
+            "
+            echo "Despliegue SSH completado con imágenes ${WEBAPP_IMAGE} y ${METRICS_HUB_IMAGE}." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$DEPLOY_WEBHOOK_URL" ]; then
+            echo "Disparando webhook de despliegue continuo..."
+            curl -fsS -X POST "$DEPLOY_WEBHOOK_URL" \
+              -H "Content-Type: application/json" \
+              -d "{\"webappImage\":\"${WEBAPP_IMAGE}\",\"metricsHubImage\":\"${METRICS_HUB_IMAGE}\",\"sha\":\"${GITHUB_SHA}\"}"
+            echo "Webhook de despliegue ejecutado correctamente." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "CD en modo Entrega Continua: imágenes publicadas en GHCR sin servidor destino configurado."
+            {
+              echo "### Entrega Continua (CD) completada en GHCR"
+              echo "- \`${WEBAPP_IMAGE}\`"
+              echo "- \`${METRICS_HUB_IMAGE}\`"
+              echo ""
+              echo "Para activar el despliegue automático en servidor remoto, configura en GitHub Secrets:"
+              echo "- **Modo SSH:** \`DEPLOY_HOST\`, \`DEPLOY_USER\`, \`DEPLOY_SSH_KEY\` (y opcional \`DEPLOY_PORT\`, variable \`DEPLOY_PATH\`)"
+              echo "- **Modo PaaS Webhook:** \`DEPLOY_WEBHOOK_URL\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
